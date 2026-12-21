@@ -1,0 +1,13 @@
+menu "AIpiano1112"
+
+config ENABLE_PIANO_LUX_BLE_MIDI
+    bool "enable BLE MIDI central for pixel piano"
+    default y
+    select ENABLE_BLUETOOTH
+
+config ENABLE_PIANO_BLE_ONLY_MODE
+    bool "BLE-only mode: no WiFi/AI/cloud UI"
+    depends on ENABLE_PIANO_LUX_BLE_MIDI
+    default y
+
+endmenu
