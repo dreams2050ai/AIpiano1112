@@ -52,4 +52,3 @@ void ble_midi_pipe_feed_pdu(const uint8_t *data, uint16_t len);
 #endif
 
 #endif /* __BLE_MIDI_COMMON_H__ */
-
