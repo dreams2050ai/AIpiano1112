@@ -1,0 +1,8 @@
+* text=auto
+
+# 二进制文件不做换行转换
+*.bin binary
+*.elf binary
+*.png binary
+*.jpg binary
+*.gif binary
