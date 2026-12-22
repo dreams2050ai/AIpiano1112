@@ -1,94 +1,96 @@
-# AIpiano1112 · 像素屏 BLE MIDI 钢琴伴侣
+# AIpiano1112 · Pixel-Screen BLE MIDI Piano Companion
 
-把一块 32×32 像素屏变成电子琴的"可视化副屏"：你弹琴，屏上落下彩虹光柱；你不弹，它就反过来驱动电子琴，把内置简谱一首首弹给你听。
+**English** | [简体中文](README.zh-CN.md)
 
-- **目标平台**：TuyaOpen / T5AI（BK7258），开发板 `TUYA_T5AI_PIXEL`
-- **无线角色**：BLE MIDI **Central**（主动扫描、连接电子琴）
-- **运行形态**：纯蓝牙，不依赖 Wi-Fi / 云端 / App
-- **当前版本**：1.0.3
+Turns a 32×32 pixel matrix into a visual side-display for a digital piano: play the keys and rainbow light columns fall down the screen; stop playing and the board drives the piano itself, performing its built-in melodies one after another.
 
----
-
-## 目录
-
-- [功能特性](#功能特性)
-- [硬件与依赖](#硬件与依赖)
-- [仓库结构](#仓库结构)
-- [快速开始](#快速开始)
-- [按键与交互](#按键与交互)
-- [显示与音高映射](#显示与音高映射)
-- [配置项](#配置项)
-- [实现原理](#实现原理)
-- [文档索引](#文档索引)
-- [已知限制](#已知限制)
-- [许可与致谢](#许可与致谢)
+- **Target platform**: TuyaOpen / T5AI (BK7258), board `TUYA_T5AI_PIXEL`
+- **Wireless role**: BLE MIDI **Central** (actively scans for and connects to the instrument)
+- **Runtime form**: Bluetooth only — no Wi-Fi, no cloud, no app
+- **Current version**: 1.0.3
 
 ---
 
-## 功能特性
+## Table of contents
 
-1. **BLE MIDI 自动发现**
-   主动扫描（active scan），同时按 128-bit MIDI 服务 UUID（`0x03B8`）与设备名关键词（Fingersonic / Keys / Piano / Keyboard / MIDI / GZUT / CASIO / YAMAHA / ROLAND / KORG）双通道筛选候选设备，最多缓存 12 个候选、32 个对端广播信息。
-
-2. **三态应用闭环**
-   `BOOT → SCANNING → CONNECTED`，连接成功后自动进入自动演奏；断开后自动回到扫描并重连。
-
-3. **跟弹可视化**
-   电子琴上报的 Note On/Off 被换算成屏幕列坐标，从第 31 行向第 0 行以 900 ms 为周期下落，带 4 像素拖尾与逐行色相偏移的彩虹渐变。
-
-4. **兜底自动演奏**
-   无人弹奏时，内置 5 首简谱曲目随机循环播放（不与上一首重复），通过 BLE MIDI 反向给电子琴发 Note On/Off。
-
-5. **20 秒空闲自动恢复**
-   手动弹奏会打断自动演奏；停手 20 秒后自动从**暂停处**继续，而不是从头重播（B 键与重连才从头开始）。
-
-6. **挂音保护**
-   模式切换、断开连接前先对正在发声的自动演奏音符补发 Note Off，避免电子琴长鸣。
-
-7. **开机自检**
-   上电后 4 秒，一个彩虹光点从屏幕底部升到顶部、再换到下一列，逐列扫过整屏（色相随列号与行号渐变），随后再等 1 秒启动 BLE 扫描。
-
-8. **屏上文字系统**
-   基于 Picopixel 3×5 字模的自绘文字：自动测量字宽、居中、超宽时按"首尾保留 + `*` 省略"收敛，配合滚动色板实现彩虹文字。
-
-9. **独立 BLE-MIDI 协议库**
-   `components/libble_midi/` 实现 BLE-MIDI 1.0 的 PDU 编解码与 MIDI 消息状态机，零依赖 `tkl_*` / `tal_*` / NimBLE，可单独复用。
+- [Features](#features)
+- [Hardware and dependencies](#hardware-and-dependencies)
+- [Repository layout](#repository-layout)
+- [Quick start](#quick-start)
+- [Buttons and interaction](#buttons-and-interaction)
+- [Display and pitch mapping](#display-and-pitch-mapping)
+- [Configuration](#configuration)
+- [How it works](#how-it-works)
+- [Documentation index](#documentation-index)
+- [Known limitations](#known-limitations)
+- [License and credits](#license-and-credits)
 
 ---
 
-## 硬件与依赖
+## Features
 
-| 项目 | 说明 |
+1. **BLE MIDI auto-discovery**
+   Active scanning, with candidate filtering on two channels at once: the 128-bit MIDI service UUID (`0x03B8`) and device-name keywords (Fingersonic / Keys / Piano / Keyboard / MIDI / GZUT / CASIO / YAMAHA / ROLAND / KORG). Caches up to 12 candidates and 32 peer advertising records.
+
+2. **Three-state application loop**
+   `BOOT → SCANNING → CONNECTED`. Entering CONNECTED starts auto-performance automatically; a disconnect returns to scanning and reconnects.
+
+3. **Practice visualization**
+   Note On/Off reported by the instrument is mapped to a screen column and falls from row 31 toward row 0 over a 900 ms period, with a 4-pixel trail and a rainbow gradient that shifts hue row by row.
+
+4. **Fallback auto-performance**
+   When nobody is playing, five built-in melodies loop in random order (never repeating the previous one) and are sent back to the instrument as BLE MIDI Note On/Off.
+
+5. **20-second idle auto-resume**
+   Manual playing interrupts the auto-performance; after 20 seconds without input it resumes **from where it paused** instead of restarting from the beginning (only button B and a reconnect restart from the top).
+
+6. **Stuck-note protection**
+   Before a mode switch or a disconnect, a Note Off is sent for every note the auto-performance is currently sounding, so the instrument never hangs on a sustained tone.
+
+7. **Power-on self-test**
+   For 4 seconds after boot, a rainbow dot climbs each column from bottom to top, sweeping the whole matrix column by column (hue shifts with both column and row index); BLE scanning then starts after one more second.
+
+8. **On-screen text system**
+   Self-rendered text on a Picopixel 3×5 glyph set: measures text width, centers it, and when too wide collapses to "keep head and tail + `*` ellipsis", combined with a scrolling palette for rainbow text.
+
+9. **Standalone BLE-MIDI protocol library**
+   `components/libble_midi/` implements BLE-MIDI 1.0 PDU encoding/decoding and a MIDI message state machine with zero dependency on `tkl_*` / `tal_*` / NimBLE, so it can be reused on its own.
+
+---
+
+## Hardware and dependencies
+
+| Item | Description |
 | --- | --- |
-| 主控 | T5AI（BK7258），TuyaOpen 平台 `TUYA_T5AI_PIXEL` |
-| 显示 | 板载 32×32 像素矩阵，通过 `board_pixel_get_handle()` 获取句柄 |
-| 按键 | OK / A / B 三键（`BUTTON_NAME` / `BUTTON_NAME_2` / `BUTTON_NAME_3`，由板级定义） |
-| 蓝牙 | NimBLE，SERVER + CLIENT 双角色一次性启动 |
-| 对端 | 支持 BLE MIDI（GATT 服务 `0x03B8`）的电子琴 / MIDI 键盘 |
-| SDK | TuyaOpen（`tos.py` 构建、烧录、看日志） |
+| MCU | T5AI (BK7258), TuyaOpen platform `TUYA_T5AI_PIXEL` |
+| Display | On-board 32×32 pixel matrix, handle obtained via `board_pixel_get_handle()` |
+| Buttons | OK / A / B (`BUTTON_NAME` / `BUTTON_NAME_2` / `BUTTON_NAME_3`, defined by the board) |
+| Bluetooth | NimBLE, SERVER + CLIENT roles started once at boot |
+| Peer device | Digital piano / MIDI keyboard supporting BLE MIDI (GATT service `0x03B8`) |
+| SDK | TuyaOpen (`tos.py` for build, flash, monitor) |
 
 ---
 
-## 仓库结构
+## Repository layout
 
 ```
 AIpiano1112/
 ├── src/
-│   ├── tuya_main.c          # 入口：日志、板级注册、按键注册、启动主循环
-│   ├── app_piano.c          # 应用状态机、像素渲染、练习/自动演奏、扫描列表 UI
-│   ├── piano_song.c         # 内置简谱曲库（5 首）
-│   ├── ble_midi_in.c        # BLE MIDI Central：扫描/连接/GATT 发现/收发队列
-│   ├── ble_midi_stack.c     # NimBLE 一次性启动 + 本地 MIDI GATT 注册
-│   └── ble_midi_common.c    # 应用层胶水：PDU 管道、事件分发、统计
-├── include/                 # 上述模块头文件
+│   ├── tuya_main.c          # Entry: logging, board registration, button registration, main loop
+│   ├── app_piano.c          # App state machine, pixel rendering, practice/auto performance, scan-list UI
+│   ├── piano_song.c         # Built-in melody library (5 songs)
+│   ├── ble_midi_in.c        # BLE MIDI Central: scan/connect/GATT discovery/TX queue
+│   ├── ble_midi_stack.c     # One-shot NimBLE init + local MIDI GATT registration
+│   └── ble_midi_common.c    # App glue: PDU pipe, event dispatch, statistics
+├── include/                 # Headers for the modules above
 ├── components/
-│   └── libble_midi/         # 独立 BLE-MIDI 1.0 编解码 / 解析库（零平台依赖）
-├── config/                  # 已保存的工程配置快照
+│   └── libble_midi/         # Standalone BLE-MIDI 1.0 codec/parser library (no platform dependency)
+├── config/                  # Saved project configuration snapshots
 ├── docs/
-│   ├── ARCHITECTURE.md      # 实现原理（模块、状态机、渲染管线、时序）
-│   ├── BUILD_AND_FLASH.md   # 构建、版本号、烧录、串口日志
-│   └── DEBUG_NOTES.md       # 调试踩坑记录
-├── app_default.config       # 工程默认配置（含版本号）
+│   ├── ARCHITECTURE.md      # Implementation details (modules, state machine, render pipeline, timing)
+│   ├── BUILD_AND_FLASH.md   # Build, version bump, flashing, serial log
+│   └── DEBUG_NOTES.md       # Debugging notes and pitfalls
+├── app_default.config       # Project default configuration (includes version)
 ├── CMakeLists.txt
 ├── Kconfig
 ├── CHANGELOG.md
@@ -98,71 +100,73 @@ AIpiano1112/
 
 ---
 
-## 快速开始
+## Quick start
 
-前提：已安装 TuyaOpen SDK，且 `tos.py` 可用（建议使用 SDK 自带虚拟环境中的 Python 解释器，避免 PATH 中 Python 版本不一致）。
+Prerequisite: a TuyaOpen SDK checkout with a working `tos.py` (using the Python interpreter from the SDK's own virtual environment is recommended, to avoid a mismatched Python on `PATH`).
 
 ```bash
-# 1. 进入工程目录（相对 SDK 根目录）
+# 1. Enter the project directory (relative to the SDK root)
 cd apps/tuya_t5_pixel/AIpiano1112
 
-# 2. 构建
-python <TuyaOpen 根目录>/tos.py build
+# 2. Build
+python <TuyaOpen root>/tos.py build
 
-# 3. 烧录（端口按实际串口填写）
-python <TuyaOpen 根目录>/tos.py flash -p COM5
+# 3. Flash (replace COM5 with your port)
+python <TuyaOpen root>/tos.py flash -p COM5
 
-# 4. 看日志
-python <TuyaOpen 根目录>/tos.py monitor -p COM5
+# 4. Watch the log
+python <TuyaOpen root>/tos.py monitor -p COM5
 ```
 
-构建成功标志：末尾打印 `BUILD SUCCESS`，并列出 `Target / Output / Platform / Chip / Board`。
+A successful build ends with `BUILD SUCCESS` and prints `Target / Output / Platform / Chip / Board`.
 
-版本号、烧录细节、缓存清理等完整说明见 [docs/BUILD_AND_FLASH.md](docs/BUILD_AND_FLASH.md)。
+Version bumps, flashing details and cache cleaning are covered in [docs/BUILD_AND_FLASH.md](docs/BUILD_AND_FLASH.md).
+
+Prebuilt firmware for v1.0.3 is attached to the [Releases](../../releases) page.
 
 ---
 
-## 按键与交互
+## Buttons and interaction
 
-| 场景 | 操作 | 行为 |
+| Situation | Action | Behavior |
 | --- | --- | --- |
-| 扫描中，候选设备 ≥ 2 个 | A | 选中项上移一个（循环） |
-| 扫描中，候选设备 ≥ 2 个 | B | 选中项下移一个（循环） |
-| 扫描中，候选设备 = 0 | OK 短按 | 重启扫描 |
-| 扫描中，有候选设备 | OK 短按 | 连接当前选中设备 |
-| 已连接 | A | 停止自动演奏，进入练习模式（`PRACTICE`） |
-| 已连接 | B | 从头重新随机选曲，进入自动演奏（`AUTO`） |
-| 已连接 | OK 短按 / 长按 2 秒 | 断开连接，回到扫描状态 |
+| Scanning, ≥ 2 candidates | A | Move selection up (wraps around) |
+| Scanning, ≥ 2 candidates | B | Move selection down (wraps around) |
+| Scanning, 0 candidates | OK short press | Restart scanning |
+| Scanning, has candidates | OK short press | Connect to the selected device |
+| Connected | A | Stop auto-performance, enter practice mode (`PRACTICE`) |
+| Connected | B | Pick a new random song from the start, enter auto mode (`AUTO`) |
+| Connected | OK short press / 2 s long press | Disconnect and return to scanning |
 
-按键参数：长按判定 2000 ms，长按重复周期 500 ms，消抖 50 ms，重复判定 2 次 / 500 ms。
-
----
-
-## 显示与音高映射
-
-- **音域**：MIDI `48`（C3）～ `84`（C6），共 37 个半音，正好覆盖 22 个白键 + 15 个黑键。
-- **白键列坐标**：`s_white_x[22] = {0,1,3,4,6,7,9,10,12,13,15,16,17,19,20,22,23,25,26,28,29,31}`，与真实键盘的黑白键间距一致。
-- **黑键列坐标**：取左右相邻白键列的中点；若两白键间距 ≤ 1 像素则退化为左侧白键列。
-- **越界吸附**：低于 48 落到第 0 列，高于 84 落到第 31 列，保证不越界。
-- **亮度**：
-  - 练习 / 按键触发：基准 `0.05`；
-  - 自动演奏：基准 `0.10`；
-  - 自动演奏且当前点亮列数铺满 32 列时，降为 `0.03`（整屏降亮防刺眼）；
-  - 单像素最低亮度钳位在 `0.004`。
-- **配色**：每条拖尾在创建时取一次随机色相（`tal_system_get_random(360)`），渲染时按拖尾内像素距离 `dist` 做 `hue + dist*9` 的色相偏移，形成"头亮尾暗 + 逐格变色"的彩虹效果。
+Button parameters: long press 2000 ms, long-press repeat 500 ms, debounce 50 ms, repeat detection 2 counts / 500 ms.
 
 ---
 
-## 配置项
+## Display and pitch mapping
 
-`Kconfig` 暴露两个开关：
+- **Range**: MIDI `48` (C3) to `84` (C6) — 37 semitones, exactly 22 white keys and 15 black keys.
+- **White-key columns**: `s_white_x[22] = {0,1,3,4,6,7,9,10,12,13,15,16,17,19,20,22,23,25,26,28,29,31}`, matching the uneven spacing of a real keyboard.
+- **Black-key columns**: the midpoint between the two neighbouring white keys; if those are ≤ 1 pixel apart it falls back to the left white key's column.
+- **Out-of-range snapping**: notes below 48 land on column 0, notes above 84 on column 31, so nothing ever goes out of bounds.
+- **Brightness**:
+  - Practice / key press: base `0.05`;
+  - Auto-performance: base `0.10`;
+  - Auto-performance with all 32 columns lit: reduced to `0.03` (whole-screen dim to avoid glare);
+  - Per-pixel minimum clamped at `0.004`.
+- **Colors**: each trail picks one random hue at creation time (`tal_system_get_random(360)`); at render time the hue is offset by `hue + dist*9` according to the pixel's distance `dist` along the trail, producing a bright head, dim tail and a per-cell color shift.
 
-| 配置项 | 默认 | 作用 |
+---
+
+## Configuration
+
+`Kconfig` exposes two switches:
+
+| Option | Default | Purpose |
 | --- | --- | --- |
-| `CONFIG_ENABLE_PIANO_LUX_BLE_MIDI` | `y` | 启用 BLE MIDI Central 能力，并 `select ENABLE_BLUETOOTH` |
-| `CONFIG_ENABLE_PIANO_BLE_ONLY_MODE` | `y` | 纯蓝牙模式：不启用 Wi-Fi / AI / 云端 UI，BLE 协议栈只做 BLE |
+| `CONFIG_ENABLE_PIANO_LUX_BLE_MIDI` | `y` | Enables BLE MIDI Central and `select ENABLE_BLUETOOTH` |
+| `CONFIG_ENABLE_PIANO_BLE_ONLY_MODE` | `y` | Bluetooth-only mode: no Wi-Fi / AI / cloud UI; the BLE stack runs as BLE only |
 
-`app_default.config` 中的关键项：
+Key entries in `app_default.config`:
 
 ```
 CONFIG_ENABLE_PIANO_LUX_BLE_MIDI=y
@@ -170,47 +174,47 @@ CONFIG_ENABLE_PIANO_BLE_ONLY_MODE=y
 CONFIG_PROJECT_VERSION="1.0.3"
 ```
 
-> 修改版本号时务必同时修改 `app_default.config` 与 `config/TUYA_T5AI_PIXEL_AI_PIANO.config` 两处的 `CONFIG_PROJECT_VERSION`，否则产物版本与实际固件不一致。
+> When bumping the version, change `CONFIG_PROJECT_VERSION` in **both** `app_default.config` and `config/TUYA_T5AI_PIXEL_AI_PIANO.config`, otherwise the artifact version will not match the actual firmware.
 
 ---
 
-## 实现原理
+## How it works
 
-整体是"一条主循环线程 + 一条 BLE 线程 + 硬件回调"的结构：
+The design is "one main loop thread + one BLE thread + hardware callbacks":
 
-- **主线程**（`tuya_app_main`，栈 4 KB，`THREAD_PRIO_1`）跑 `user_main()`，最后进入 `app_piano_run()` 的无限循环，每 16 ms 渲染一帧。
-- **BLE 线程**（`ble_midi_in.c`）负责扫描、连接、GATT 发现、发送队列排空，与主线程通过互斥锁保护的状态 + 环形发送队列交互。
-- **回调侧**：GAP / GATT 回调在协议栈上下文里解析广播、把收到的 PDU 喂入 `libble_midi` 解析器，最终回调 `app_piano_note_event()` 产生一条拖尾。
+- **Main thread** (`tuya_app_main`, 4 KB stack, `THREAD_PRIO_1`) runs `user_main()` and finally enters the infinite loop of `app_piano_run()`, rendering one frame every 16 ms.
+- **BLE thread** (`ble_midi_in.c`) handles scanning, connecting, GATT discovery and draining the TX queue, interacting with the main thread through mutex-protected state and a ring TX queue.
+- **Callback side**: GAP / GATT callbacks parse advertising data in the stack context and feed received PDUs into the `libble_midi` parser, which ultimately calls back `app_piano_note_event()` to spawn a trail.
 
-模块分层、状态机、渲染管线、MIDI 收发与时间处理的完整拆解见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+Module layering, the state machine, the render pipeline and MIDI send/receive with time handling are broken down in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ---
 
-## 文档索引
+## Documentation index
 
-| 文档 | 内容 |
+| Document | Content |
 | --- | --- |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 实现原理：模块职责、启动流程、状态机、渲染管线、BLE 连接时序、MIDI 编解码、扩展点 |
-| [docs/BUILD_AND_FLASH.md](docs/BUILD_AND_FLASH.md) | 环境准备、构建、版本号变更、缓存清理、烧录与串口日志 |
-| [docs/DEBUG_NOTES.md](docs/DEBUG_NOTES.md) | 实际调试中遇到的问题与处理方式（构建、挂音、时间回绕、灯效、曲库） |
-| [CHANGELOG.md](CHANGELOG.md) | 版本变更记录 |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Implementation details: module responsibilities, boot flow, state machine, render pipeline, BLE connection sequence, MIDI codec, extension points |
+| [docs/BUILD_AND_FLASH.md](docs/BUILD_AND_FLASH.md) | Environment setup, build, version bump, cache cleaning, flashing and serial log |
+| [docs/DEBUG_NOTES.md](docs/DEBUG_NOTES.md) | Problems hit during real debugging and how they were fixed (build, stuck notes, time wraparound, lighting effects, song library) |
+| [CHANGELOG.md](CHANGELOG.md) | Version history |
 
 ---
 
-## 已知限制
+## Known limitations
 
-- **单连接**：同一时刻只维护一条 BLE 链路，不做多键盘并发。
-- **只处理 Note On/Off**：其他 MIDI 消息（CC、弯音轮、Program Change 等）不参与可视化与演奏。
-- **单声部曲库**：内置曲目按公开简谱整理为单声部主旋律，不含伴奏与装饰音，时长做了近似量化。
-- **自动演奏速度固定**：音符间隔取曲目自带 `duration_ms`，不受对端速度控制。
-- **上机验证范围**：编译通过不等于功能通过，BLE 连接成功率、实际发声、灯效观感、长时间连续运行等仍需实机确认，详见调试记录。
+- **Single connection**: only one BLE link is maintained at a time; no concurrent multi-keyboard support.
+- **Note On/Off only**: other MIDI messages (CC, pitch bend, Program Change, ...) do not participate in visualization or performance.
+- **Monophonic song library**: built-in songs are transcribed from public numbered notation as single-voice melody lines, without accompaniment or ornamentation, and their durations are approximate.
+- **Fixed performance tempo**: note intervals come from each song's own `duration_ms` and are not driven by the peer device.
+- **Scope of on-device validation**: a successful compile is not a passed functional test. BLE connection success rate, actual sound output, visual quality of the lighting and long-run stability still need to be confirmed on real hardware — see the debugging notes.
 
 ---
 
-## 许可与致谢
+## License and credits
 
-本项目以 **Apache License 2.0** 发布，详见 [LICENSE](LICENSE)。
+Released under the **Apache License 2.0**; see [LICENSE](LICENSE).
 
-- `components/libble_midi/` 为独立实现的 BLE-MIDI 1.0 编解码与解析库，遵循 MMA（MIDI Manufacturers Association）Bluetooth MIDI Specification 1.0，未包含任何第三方项目的代码。
-- 产品形态（88 键映射思路、开局光效等）仅作设计参考，未引入外部工程源码。
-- 内置曲目均按公开简谱自行整理为单声部旋律。
+- `components/libble_midi/` is an independently implemented BLE-MIDI 1.0 codec and parser library, following the MMA (MIDI Manufacturers Association) Bluetooth MIDI Specification 1.0. It contains no third-party project code.
+- Product-form references (88-key mapping ideas, boot light effects, etc.) were used as design inspiration only; no external project source was imported.
+- All built-in songs were transcribed from public numbered notation into single-voice melodies.
